@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Makes the layout scale properly on phones and tablets -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudShare — Cloud File Sharing Dashboard</title>
+  <!-- Load our local stylesheet (no internet or build tools required) -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Bright sticky top header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-icon-wrap" aria-hidden="true">
+          <svg class="brand-icon" viewBox="0 0 24 24">
+            <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-name">CloudShare</h1>
+          <p class="brand-tagline">Fast, bright &amp; simple cloud space</p>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <span class="demo-badge">Demo mode</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Clear notice explaining which features are live vs. still in demo mode -->
+    <div class="demo-notice" role="status">
+      <span class="notice-dot" aria-hidden="true"></span>
+      <span><strong>Notice:</strong> Uploads and file list are live on S3. Download is still demo.</span>
+    </div>
+
+    <!-- Color-coded Bento Dashboard Cards -->
+    <section class="section" aria-labelledby="dashboard-heading">
+      <h2 id="dashboard-heading" class="sr-only">Dashboard Overview</h2>
+      <div class="stats-grid">
+        <article class="card stat-card stat-blue">
+          <p class="stat-label">Total Files</p>
+          <p class="stat-value" id="stat-total-files">0</p>
+        </article>
+        <article class="card stat-card stat-cyan">
+          <p class="stat-label">Total Storage</p>
+          <p class="stat-value" id="stat-total-storage">0 B</p>
+        </article>
+        <article class="card stat-card stat-amber">
+          <p class="stat-label">Documents</p>
+          <p class="stat-value" id="stat-documents">0</p>
+        </article>
+        <article class="card stat-card stat-pink">
+          <p class="stat-label">Images</p>
+          <p class="stat-value" id="stat-images">0</p>
+        </article>
+        <article class="card stat-card stat-mint">
+          <p class="stat-label">Reports</p>
+          <p class="stat-value" id="stat-reports">0</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Two-column desktop workspace: Upload + Storage on the left, Files on the right -->
+    <div class="workspace-grid">
+      <div class="workspace-side">
+        <!-- Storage limit bar (5 GB total capacity) -->
+        <section class="card storage-section" aria-labelledby="storage-heading">
+          <div class="storage-header">
+            <h2 id="storage-heading" class="section-title">Storage Space</h2>
+            <p class="storage-summary" id="storage-summary">0 B of 5 GB used</p>
+          </div>
+          <div class="storage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="storage-progressbar">
+            <div class="storage-fill" id="storage-fill"></div>
+          </div>
+        </section>
+
+        <!-- Upload section: drag-and-drop, file picker, category, Upload button, real S3 progress -->
+        <section class="card upload-section" aria-labelledby="upload-heading">
+          <h2 id="upload-heading" class="section-title">Upload a File</h2>
+          <p class="section-subtitle">
+            PDF, DOCX, PNG, JPG, JPEG &middot; Max 10 MB
+          </p>
+
+          <div class="drop-zone" id="drop-zone" tabindex="0" role="button" aria-label="Choose or drag and drop a file">
+            <input type="file" id="file-input" class="file-input" accept=".pdf,.docx,.png,.jpg,.jpeg" />
+            <div class="drop-icon-circle" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 4l-6 6h4v6h4v-6h4l-6-6zm-7 14v2h14v-2H5z" />
+              </svg>
+            </div>
+            <p class="drop-zone-title">Drop your file here</p>
+            <p class="drop-zone-hint">or click to browse your device</p>
+            <p class="selected-file-name" id="selected-file-name">No file selected</p>
+          </div>
+
+          <div class="upload-controls">
+            <div class="control-group">
+              <label for="category-select" class="control-label">Category</label>
+              <select id="category-select" class="select-input">
+                <option value="documents">Documents</option>
+                <option value="images">Images</option>
+                <option value="reports">Reports</option>
+              </select>
+            </div>
+
+            <button type="button" id="upload-btn" class="btn btn-primary">Upload File</button>
+          </div>
+
+          <!-- Real upload progress bar, hidden until an upload starts -->
+          <div class="progress-wrapper hidden" id="progress-wrapper">
+            <div class="progress-label-row">
+              <span>Uploading to S3...</span>
+              <span id="progress-percent">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+
+          <!-- Feedback messages for validation errors and simulated upload success -->
+          <p class="message message-error hidden" id="error-message" role="alert"></p>
+          <p class="message message-success hidden" id="success-message" role="status"></p>
+        </section>
+      </div>
+
+      <!-- Category filter tabs + Files list -->
+      <section class="card files-section" aria-labelledby="files-heading">
+        <div class="files-header">
+          <div>
+            <h2 id="files-heading" class="section-title">Your Files</h2>
+            <p class="section-subtitle files-sub">Filter by category or download</p>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Filter files by category">
+            <button type="button" class="tab-btn active" data-category="all" role="tab" aria-selected="true">All</button>
+            <button type="button" class="tab-btn" data-category="documents" role="tab" aria-selected="false">Documents</button>
+            <button type="button" class="tab-btn" data-category="images" role="tab" aria-selected="false">Images</button>
+            <button type="button" class="tab-btn" data-category="reports" role="tab" aria-selected="false">Reports</button>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="files-table">
+            <thead>
+              <tr>
+                <th>File Name</th>
+                <th>Category</th>
+                <th>Size</th>
+                <th>Last Modified</th>
+                <th class="action-col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="files-tbody">
+              <!-- Rows are inserted here dynamically by renderFiles() in app.js -->
+            </tbody>
+          </table>
+        </div>
+
+        <p class="empty-state hidden" id="empty-state">No files yet.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Load our JavaScript at the end so all HTML elements exist before the script runs -->
+  <script src="app.js"></script>
+</body>
+</html>
