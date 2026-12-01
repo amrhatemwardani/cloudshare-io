@@ -228,7 +228,7 @@ function renderFiles() {
     dateCell.setAttribute("data-label", "Last Modified");
     dateCell.textContent = file.lastModified;
 
-    // Download button cell (shows a demo alert instead of downloading from S3)
+    // Download button cell (requests a presigned GET URL from the backend)
     const actionCell = document.createElement("td");
     actionCell.setAttribute("data-label", "Action");
     const downloadBtn = document.createElement("button");
@@ -236,7 +236,7 @@ function renderFiles() {
     downloadBtn.className = "btn btn-outline";
     downloadBtn.textContent = "Download";
     downloadBtn.addEventListener("click", () => {
-      alert("Download will work after we connect S3 presigned URLs.");
+      downloadFile(file, downloadBtn);
     });
     actionCell.appendChild(downloadBtn);
 
@@ -491,9 +491,9 @@ async function loadFiles() {
 
     const data = await response.json();
 
-    // Convert each API item into the { name, category, size, lastModified } shape the UI expects
+    // Convert each API item into the { key, name, category, size, lastModified } shape the UI expects
     files = (data.files || []).map((item) => {
-      // Display only the part of "key" after the first "/" (e.g. "documents/name.pdf" -> "name.pdf")
+      // Preserve the original S3 object key so downloads can request a presigned URL for it
       const key = item.key || "";
       const slashIndex = key.indexOf("/");
       const name = slashIndex !== -1 ? key.slice(slashIndex + 1) : key;
@@ -502,6 +502,7 @@ async function loadFiles() {
       const lastModified = item.lastModified ? item.lastModified.split("T")[0] : "";
 
       return {
+        key: key,
         name: name,
         category: item.category || "documents",
         size: Number(item.size) || 0,
@@ -517,6 +518,53 @@ async function loadFiles() {
     filesTbody.replaceChildren();
     emptyStateEl.textContent = "Could not load files from the backend. Please try again later.";
     emptyStateEl.classList.remove("hidden");
+  }
+}
+
+/**
+ * Requests a short-lived S3 presigned GET URL for a file and triggers browser download.
+ */
+async function downloadFile(file, button) {
+  if (!file || !file.key) {
+    showError("Cannot download this file because its S3 key is missing.");
+    return;
+  }
+
+  // Prevent repeated clicks while the download URL is being requested
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Downloading...";
+  clearMessages();
+
+  try {
+    const url = `${API_BASE_URL}/download-url?key=${encodeURIComponent(file.key)}`;
+    const response = await fetch(url);
+
+    // Safely parse JSON even if the server returned an error page or empty body
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (parseError) {
+      data = null;
+    }
+
+    if (!response.ok) {
+      const serverMessage = data && (data.message || data.error);
+      throw new Error(serverMessage || `Download API returned status ${response.status}.`);
+    }
+
+    if (!data || typeof data.downloadUrl !== "string" || !data.downloadUrl.trim()) {
+      throw new Error("Download API did not return a valid download URL.");
+    }
+
+    // Navigate to the presigned S3 URL so the browser downloads the file
+    window.location.href = data.downloadUrl;
+  } catch (error) {
+    console.error("Download failed:", error);
+    showError(error.message || "Could not download the file. Please try again.");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Download";
   }
 }
 
