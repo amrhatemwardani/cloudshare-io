@@ -62,6 +62,20 @@ body {
   font-size:.72rem; font-weight:750; letter-spacing:.04em; text-transform:uppercase;
   padding:6px 12px; border-radius:var(--radius-pill);
 }
+.header-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.auth-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.auth-email-pill {
+  background:#eeedff; color:#5352c8; border:1px solid #d9d7ff;
+  font-size:.82rem; font-weight:650; padding:6px 12px;
+  border-radius:var(--radius-pill); max-width:240px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.btn-auth-primary {
+  height:34px; padding:0 16px; font-size:.82rem; border-radius:9px;
+  background:#5c5be8; color:#fff;
+}
+.btn-auth-primary:hover { background:#4948cf; transform:translateY(-1px); }
+.auth-alert { margin-top:0; }
 
 /* Main */
 .main-content { padding-top:30px; padding-bottom:60px; display:flex; flex-direction:column; gap:24px; }

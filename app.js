@@ -255,16 +255,50 @@ function updateUploadProgress(percent) {
 }
 
 /**
+ * Retrieves the Cognito Access Token from the active session in auth.js.
+ * Redirects to login.html if the user is not authenticated or the session expired.
+ */
+function getAuthAccessToken() {
+  const session = typeof getActiveSession === "function" ? getActiveSession() : null;
+  if (!session || !session.accessToken) {
+    if (typeof redirectToLogin === "function") {
+      redirectToLogin();
+    }
+    return null;
+  }
+  return session.accessToken;
+}
+
+/**
+ * Handles 401 Unauthorized responses by clearing expired tokens and redirecting to login.
+ */
+function handleUnauthorizedResponse() {
+  if (typeof clearTokens === "function") clearTokens();
+  if (typeof showAuthAlert === "function") {
+    showAuthAlert("Your session has expired or is unauthorized. Please sign in again.");
+  }
+  if (typeof redirectToLogin === "function") {
+    redirectToLogin();
+  }
+}
+
+/**
  * Step A: Requests a short-lived S3 presigned PUT URL from API Gateway / Lambda.
  */
 async function requestUploadUrl(fileName, contentType, category) {
+  const accessToken = getAuthAccessToken();
+  if (!accessToken) {
+    throw new Error("Please sign in to upload files.");
+  }
+
   let response;
 
   try {
     response = await fetch(`${API_BASE_URL}/upload-url`, {
       method: "POST",
       headers: {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`
       },
       body: JSON.stringify({
         fileName: fileName,
@@ -274,6 +308,11 @@ async function requestUploadUrl(fileName, contentType, category) {
     });
   } catch (networkError) {
     throw new Error("Network or CORS error while contacting the upload API.");
+  }
+
+  if (response.status === 401) {
+    handleUnauthorizedResponse();
+    throw new Error("Your session has expired. Please sign in again.");
   }
 
   // Safely parse JSON even if the server returned an error page or empty body
@@ -476,13 +515,25 @@ const API_BASE_URL = "https://kumumcla60.execute-api.us-east-1.amazonaws.com";
  * Fetches the live file list from the backend API and updates the page.
  */
 async function loadFiles() {
+  const accessToken = getAuthAccessToken();
+  if (!accessToken) return;
+
   // Show a loading message in the files area while waiting for the API
   filesTbody.replaceChildren();
   emptyStateEl.textContent = "Loading files...";
   emptyStateEl.classList.remove("hidden");
 
   try {
-    const response = await fetch(API_BASE_URL + "/files");
+    const response = await fetch(API_BASE_URL + "/files", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+
+    if (response.status === 401) {
+      handleUnauthorizedResponse();
+      return;
+    }
 
     // Treat HTTP errors (like 404 or 500) as failures so they go to catch
     if (!response.ok) {
@@ -530,6 +581,12 @@ async function downloadFile(file, button) {
     return;
   }
 
+  const accessToken = getAuthAccessToken();
+  if (!accessToken) {
+    showError("Please sign in to download files.");
+    return;
+  }
+
   // Prevent repeated clicks while the download URL is being requested
   if (button.disabled) return;
   button.disabled = true;
@@ -538,7 +595,16 @@ async function downloadFile(file, button) {
 
   try {
     const url = `${API_BASE_URL}/download-url?key=${encodeURIComponent(file.key)}`;
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+
+    if (response.status === 401) {
+      handleUnauthorizedResponse();
+      return;
+    }
 
     // Safely parse JSON even if the server returned an error page or empty body
     let data = null;
@@ -568,8 +634,14 @@ async function downloadFile(file, button) {
   }
 }
 
-// Load real files from the backend as soon as the page opens
-loadFiles();
+// Load real files only when an authenticated session with an access token is ready
+if (typeof getActiveSession === "function" && getActiveSession()) {
+  loadFiles();
+} else {
+  window.addEventListener("cloudshare:auth-ready", () => {
+    loadFiles();
+  }, { once: true });
+}
 
 // Asks the backend "hello" and shows the result in a small badge
 async function checkBackend() {

@@ -25,12 +25,19 @@
       </div>
 
       <div class="header-right">
-        <span class="demo-badge">Demo mode</span>
+        <!-- Shown when signed in -->
+        <div class="auth-controls hidden" id="auth-user-controls">
+          <span class="auth-email-pill" id="auth-user-email"></span>
+          <button type="button" id="logout-btn" class="btn btn-outline">Log out</button>
+        </div>
       </div>
     </div>
   </header>
 
   <main class="container main-content">
+    <!-- Auth error or expired-session alert -->
+    <p class="message message-error auth-alert hidden" id="auth-alert" role="alert"></p>
+
     <!-- Clear notice explaining that file listing, uploads, and downloads are live -->
     <div class="demo-notice" role="status">
       <span class="notice-dot" aria-hidden="true"></span>
@@ -165,7 +172,8 @@
     </div>
   </main>
 
-  <!-- Load our JavaScript at the end so all HTML elements exist before the script runs -->
+  <!-- Load our JavaScript at the end so all HTML elements exist before the scripts run -->
+  <script src="auth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
