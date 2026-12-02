@@ -17,8 +17,9 @@ const MIME_TYPES_BY_EXTENSION = {
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB (frontend validation only)
 const STORAGE_LIMIT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 
-// Track which category tab is active and which file the user picked
+// Track which category tab is active, search filter, and which file the user picked
 let activeCategory = "all";
+let searchQuery = "";
 let selectedFile = null;
 let isUploading = false;
 
@@ -46,8 +47,28 @@ const storageFillEl = document.getElementById("storage-fill");
 const storageProgressBarEl = document.getElementById("storage-progressbar");
 
 const tabButtons = document.querySelectorAll(".tab-btn");
+const navItems = document.querySelectorAll(".nav-item[data-category]");
+const folderCards = document.querySelectorAll(".folder-card[data-folder]");
 const filesTbody = document.getElementById("files-tbody");
 const emptyStateEl = document.getElementById("empty-state");
+const filesTotalPillEl = document.getElementById("files-total-pill");
+const sidebarSearchEl = document.getElementById("sidebar-search");
+const filesSearchEl = document.getElementById("files-search");
+const seeAllBtn = document.getElementById("see-all-btn");
+const refreshBtn = document.getElementById("refresh-btn");
+const sidebarEl = document.getElementById("sidebar");
+const sidebarBackdropEl = document.getElementById("sidebar-backdrop");
+const mobileMenuBtn = document.getElementById("mobile-menu-btn");
+
+const folderDocumentsMetaEl = document.getElementById("folder-documents-meta");
+const folderImagesMetaEl = document.getElementById("folder-images-meta");
+const folderReportsMetaEl = document.getElementById("folder-reports-meta");
+const storageDonutEl = document.getElementById("storage-donut");
+const legendDocumentsEl = document.getElementById("legend-documents");
+const legendImagesEl = document.getElementById("legend-images");
+const legendReportsEl = document.getElementById("legend-reports");
+const legendFreeEl = document.getElementById("legend-free");
+const recentActivityListEl = document.getElementById("recent-activity-list");
 
 /**
  * Converts a raw byte count into a human-readable string (B, KB, MB, or GB).
@@ -156,14 +177,24 @@ function updateDashboard() {
   let documentsCount = 0;
   let imagesCount = 0;
   let reportsCount = 0;
+  let documentsBytes = 0;
+  let imagesBytes = 0;
+  let reportsBytes = 0;
 
   // Loop once through files to compute all totals
   for (const file of files) {
     totalBytes += file.size;
 
-    if (file.category === "documents") documentsCount += 1;
-    else if (file.category === "images") imagesCount += 1;
-    else if (file.category === "reports") reportsCount += 1;
+    if (file.category === "documents") {
+      documentsCount += 1;
+      documentsBytes += file.size;
+    } else if (file.category === "images") {
+      imagesCount += 1;
+      imagesBytes += file.size;
+    } else if (file.category === "reports") {
+      reportsCount += 1;
+      reportsBytes += file.size;
+    }
   }
 
   statTotalFilesEl.textContent = files.length;
@@ -172,21 +203,88 @@ function updateDashboard() {
   statImagesEl.textContent = imagesCount;
   statReportsEl.textContent = reportsCount;
 
+  if (filesTotalPillEl) {
+    filesTotalPillEl.textContent = `${files.length} Total`;
+  }
+  if (folderDocumentsMetaEl) {
+    folderDocumentsMetaEl.textContent = `${documentsCount} files · ${formatFileSize(documentsBytes)}`;
+  }
+  if (folderImagesMetaEl) {
+    folderImagesMetaEl.textContent = `${imagesCount} files · ${formatFileSize(imagesBytes)}`;
+  }
+  if (folderReportsMetaEl) {
+    folderReportsMetaEl.textContent = `${reportsCount} files · ${formatFileSize(reportsBytes)}`;
+  }
+
   // Calculate percentage of the 5 GB limit used, capped at 100%
   const usedPercent = Math.min((totalBytes / STORAGE_LIMIT_BYTES) * 100, 100);
   storageSummaryEl.textContent = `${formatFileSize(totalBytes)} of 5 GB used (${usedPercent.toFixed(2)}%)`;
   storageFillEl.style.width = `${usedPercent}%`;
   storageProgressBarEl.setAttribute("aria-valuenow", usedPercent.toFixed(1));
+
+  // Update My Storage donut chart & legend
+  if (storageDonutEl) {
+    const deg = files.length > 0 ? Math.max((usedPercent / 100) * 360, 10) : 0;
+    storageDonutEl.style.setProperty("--storage-deg", `${deg.toFixed(1)}deg`);
+  }
+  if (legendDocumentsEl) legendDocumentsEl.textContent = formatFileSize(documentsBytes);
+  if (legendImagesEl) legendImagesEl.textContent = formatFileSize(imagesBytes);
+  if (legendReportsEl) legendReportsEl.textContent = formatFileSize(reportsBytes);
+  if (legendFreeEl) {
+    legendFreeEl.textContent = formatFileSize(Math.max(STORAGE_LIMIT_BYTES - totalBytes, 0));
+  }
+
+  // Update Recent Activity list safely using createElement/textContent
+  if (recentActivityListEl) {
+    recentActivityListEl.replaceChildren();
+    const recentFiles = files.slice(0, 5);
+    if (recentFiles.length === 0) {
+      const emptyLi = document.createElement("li");
+      emptyLi.className = "activity-empty";
+      emptyLi.textContent = "No recent activity yet.";
+      recentActivityListEl.appendChild(emptyLi);
+    } else {
+      for (const file of recentFiles) {
+        const li = document.createElement("li");
+        li.className = "activity-item";
+
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "activity-icon";
+        iconWrap.setAttribute("aria-hidden", "true");
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", "M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z");
+        svg.appendChild(path);
+        iconWrap.appendChild(svg);
+
+        const textWrap = document.createElement("div");
+        textWrap.className = "activity-text";
+        const nameEl = document.createElement("p");
+        nameEl.className = "activity-name";
+        nameEl.textContent = file.name;
+        const dateEl = document.createElement("p");
+        dateEl.className = "activity-date";
+        dateEl.textContent = file.lastModified || "Uploaded";
+        textWrap.append(nameEl, dateEl);
+
+        li.append(iconWrap, textWrap);
+        recentActivityListEl.appendChild(li);
+      }
+    }
+  }
 }
 
 /**
- * Renders the files table based on the currently selected category tab.
+ * Renders the files table based on the currently selected category tab and search query.
  */
 function renderFiles() {
-  // Filter files unless "all" is selected
-  const visibleFiles = activeCategory === "all"
-    ? files
-    : files.filter((file) => file.category === activeCategory);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleFiles = files.filter((file) => {
+    const matchesCategory = activeCategory === "all" || file.category === activeCategory;
+    const matchesSearch = !normalizedQuery || file.name.toLowerCase().includes(normalizedQuery);
+    return matchesCategory && matchesSearch;
+  });
 
   // Clear existing rows safely without using innerHTML
   filesTbody.replaceChildren();
@@ -194,7 +292,7 @@ function renderFiles() {
   if (visibleFiles.length === 0) {
     emptyStateEl.textContent = files.length === 0
       ? "No files yet."
-      : "No files found in this category.";
+      : "No matching files found.";
     emptyStateEl.classList.remove("hidden");
     return;
   }
@@ -487,21 +585,83 @@ uploadBtn.addEventListener("click", () => {
   uploadFile(selectedFile, selectedCategory);
 });
 
-// Switch active category tab and re-render the file list
+/**
+ * Syncs active category across underline tabs, sidebar navigation, and folder cards.
+ */
+function setActiveCategory(category) {
+  activeCategory = category;
+
+  tabButtons.forEach((btn) => {
+    const isActive = btn.dataset.category === category;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+
+  navItems.forEach((item) => {
+    item.classList.toggle("active", item.dataset.category === category);
+  });
+
+  folderCards.forEach((card) => {
+    card.classList.toggle("active", card.dataset.folder === category);
+  });
+
+  renderFiles();
+}
+
 tabButtons.forEach((button) => {
   button.addEventListener("click", () => {
-    tabButtons.forEach((btn) => {
-      btn.classList.remove("active");
-      btn.setAttribute("aria-selected", "false");
-    });
-
-    button.classList.add("active");
-    button.setAttribute("aria-selected", "true");
-
-    activeCategory = button.dataset.category;
-    renderFiles();
+    setActiveCategory(button.dataset.category);
   });
 });
+
+navItems.forEach((item) => {
+  item.addEventListener("click", () => {
+    setActiveCategory(item.dataset.category);
+    if (sidebarEl) sidebarEl.classList.remove("open");
+    if (sidebarBackdropEl) sidebarBackdropEl.classList.add("hidden");
+  });
+});
+
+folderCards.forEach((card) => {
+  card.addEventListener("click", () => {
+    setActiveCategory(card.dataset.folder);
+  });
+});
+
+if (seeAllBtn) {
+  seeAllBtn.addEventListener("click", () => {
+    setActiveCategory("all");
+  });
+}
+
+function handleSearchInput(value) {
+  searchQuery = value;
+  if (sidebarSearchEl && sidebarSearchEl.value !== value) sidebarSearchEl.value = value;
+  if (filesSearchEl && filesSearchEl.value !== value) filesSearchEl.value = value;
+  renderFiles();
+}
+
+if (sidebarSearchEl) {
+  sidebarSearchEl.addEventListener("input", (event) => handleSearchInput(event.target.value));
+}
+if (filesSearchEl) {
+  filesSearchEl.addEventListener("input", (event) => handleSearchInput(event.target.value));
+}
+
+if (refreshBtn) {
+  refreshBtn.addEventListener("click", () => loadFiles());
+}
+
+if (mobileMenuBtn && sidebarEl && sidebarBackdropEl) {
+  mobileMenuBtn.addEventListener("click", () => {
+    sidebarEl.classList.add("open");
+    sidebarBackdropEl.classList.remove("hidden");
+  });
+  sidebarBackdropEl.addEventListener("click", () => {
+    sidebarEl.classList.remove("open");
+    sidebarBackdropEl.classList.add("hidden");
+  });
+}
 
 // Set initial dashboard counts to 0 while real files load from the backend
 updateDashboard();

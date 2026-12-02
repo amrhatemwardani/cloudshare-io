@@ -70,11 +70,15 @@ let isVerifyingOtp = false;
  * match Cognito's registered root URLs (http://localhost:5500 and https://cloudshare-io.vercel.app).
  */
 function getAppBaseUri() {
-  return (window.location.origin + window.location.pathname).replace(/\/(index\.html|login\.html)?$/, "");
+  return (window.location.origin + window.location.pathname).replace(/\/(index\.html|login\.html|forgot-password\.html)?$/, "");
 }
 
 function isLoginPage() {
   return /\/login\.html$/i.test(window.location.pathname);
+}
+
+function isForgotPasswordPage() {
+  return /\/forgot-password\.html$/i.test(window.location.pathname);
 }
 
 function redirectToLogin() {
@@ -196,9 +200,25 @@ function getActiveSession() {
       return null;
     }
 
+    const email = (payload && payload.email) || "Signed-in user";
+    const fullName = (payload && payload.name) || "";
+    const preferredUsername = (payload && payload.preferred_username) || "";
+    const displayName = fullName || preferredUsername || email.split("@")[0];
+
     return {
       ...session,
-      email: (payload && payload.email) || "Signed-in user"
+      email: email,
+      displayName: displayName,
+      profile: {
+        name: fullName || "—",
+        preferredUsername: preferredUsername || "—",
+        email: email,
+        phoneNumber: (payload && payload.phone_number) || "—",
+        birthdate: (payload && payload.birthdate) || "—",
+        gender: (payload && payload.gender) || "—",
+        address: (payload && (payload.address && (payload.address.formatted || payload.address))) || "—",
+        zoneinfo: (payload && payload.zoneinfo) || "—"
+      }
     };
   } catch (error) {
     clearTokens();
@@ -208,13 +228,38 @@ function getActiveSession() {
 
 function updateAuthUI(session) {
   if (!authUserControls || !authUserEmailEl) return;
+  const userAvatarEl = document.getElementById("user-avatar");
+  const welcomeMessageEl = document.getElementById("welcome-message");
 
   if (session) {
     authUserControls.classList.remove("hidden");
     authUserEmailEl.textContent = session.email;
+    const initial = (session.displayName || session.email || "U").charAt(0).toUpperCase();
+    if (userAvatarEl) userAvatarEl.textContent = initial;
+    if (welcomeMessageEl) {
+      welcomeMessageEl.textContent = `Welcome back, ${session.displayName}!`;
+    }
+
+    // Populate the Profile modal with Cognito ID token claims
+    const modalAvatarEl = document.getElementById("profile-modal-avatar");
+    const setField = (id, value) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    };
+    if (modalAvatarEl) modalAvatarEl.textContent = initial;
+    setField("profile-name", session.profile.name);
+    setField("profile-username", session.profile.preferredUsername);
+    setField("profile-email", session.profile.email);
+    setField("profile-phone", session.profile.phoneNumber);
+    setField("profile-birthdate", session.profile.birthdate);
+    setField("profile-gender", session.profile.gender);
+    setField("profile-address", session.profile.address);
+    setField("profile-timezone", session.profile.zoneinfo);
   } else {
     authUserControls.classList.add("hidden");
     authUserEmailEl.textContent = "";
+    if (userAvatarEl) userAvatarEl.textContent = "U";
+    if (welcomeMessageEl) welcomeMessageEl.textContent = "Welcome back!";
   }
 }
 
@@ -618,13 +663,6 @@ if (togglePasswordBtn && passwordInput) {
   });
 }
 
-if (forgotPasswordLink) {
-  forgotPasswordLink.addEventListener("click", (event) => {
-    event.preventDefault();
-    startCognitoAuth("forgot");
-  });
-}
-
 if (authForm) {
   authForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -782,11 +820,18 @@ if (resendCodeBtn) {
     resendCodeBtn.textContent = "Sending...";
 
     try {
-      await resendConfirmationCode(pendingConfirmEmail);
+      if (isForgotPasswordPage()) {
+        await cognitoIdpRequest("ForgotPassword", {
+          ClientId: COGNITO_CONFIG.clientId,
+          Username: pendingConfirmEmail
+        });
+      } else {
+        await resendConfirmationCode(pendingConfirmEmail);
+      }
       showAuthSuccess("A new verification code was sent to your email.");
       startResendCountdown(60);
     } catch (error) {
-      console.error("Cognito ResendConfirmationCode error:", error);
+      console.error("Cognito resend code error:", error);
       showAuthAlert(error.message || "Could not resend verification code. Please try again.");
       resendCodeBtn.disabled = false;
       resendCodeBtn.textContent = "Resend code";
@@ -833,9 +878,152 @@ if (confirmForm) {
   });
 }
 
-// Wire up dashboard logout button
+// Wire up dashboard logout button & profile modal
 if (logoutBtn) {
   logoutBtn.addEventListener("click", logoutUser);
+}
+
+const openProfileBtn = document.getElementById("open-profile-btn");
+const closeProfileBtn = document.getElementById("close-profile-btn");
+const profileModalEl = document.getElementById("profile-modal");
+
+if (openProfileBtn && profileModalEl) {
+  openProfileBtn.addEventListener("click", () => {
+    profileModalEl.classList.remove("hidden");
+  });
+}
+
+if (closeProfileBtn && profileModalEl) {
+  closeProfileBtn.addEventListener("click", () => {
+    profileModalEl.classList.add("hidden");
+  });
+}
+
+if (profileModalEl) {
+  profileModalEl.addEventListener("click", (event) => {
+    if (event.target === profileModalEl) {
+      profileModalEl.classList.add("hidden");
+    }
+  });
+}
+
+// Wire up forgot-password.html (Cognito ForgotPassword & ConfirmForgotPassword)
+const forgotEmailForm = document.getElementById("forgot-email-form");
+const forgotEmailInput = document.getElementById("forgot-email-input");
+const forgotSendBtn = document.getElementById("forgot-send-btn");
+const forgotResetForm = document.getElementById("forgot-reset-form");
+const newPasswordInput = document.getElementById("new-password-input");
+const forgotResetBtn = document.getElementById("forgot-reset-btn");
+const toggleNewPasswordBtn = document.getElementById("toggle-new-password-btn");
+const newEyeOpen = document.getElementById("new-eye-open");
+const newEyeClosed = document.getElementById("new-eye-closed");
+const forgotHeadingEl = document.getElementById("forgot-heading");
+const forgotDescriptionEl = document.getElementById("forgot-description");
+
+if (toggleNewPasswordBtn && newPasswordInput) {
+  toggleNewPasswordBtn.addEventListener("click", () => {
+    const isHidden = newPasswordInput.type === "password";
+    newPasswordInput.type = isHidden ? "text" : "password";
+    toggleNewPasswordBtn.setAttribute("aria-pressed", String(isHidden));
+    toggleNewPasswordBtn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+    if (newEyeOpen) newEyeOpen.classList.toggle("hidden", isHidden);
+    if (newEyeClosed) newEyeClosed.classList.toggle("hidden", !isHidden);
+  });
+}
+
+if (forgotEmailForm) {
+  forgotEmailForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearAuthAlert();
+
+    const email = forgotEmailInput ? forgotEmailInput.value.trim() : "";
+    if (!email) {
+      showAuthAlert("Please enter your email address.");
+      return;
+    }
+
+    if (forgotSendBtn) {
+      forgotSendBtn.disabled = true;
+      forgotSendBtn.textContent = "Sending code...";
+    }
+
+    try {
+      await cognitoIdpRequest("ForgotPassword", {
+        ClientId: COGNITO_CONFIG.clientId,
+        Username: email
+      });
+
+      pendingConfirmEmail = email;
+      forgotEmailForm.classList.add("hidden");
+      if (forgotResetForm) forgotResetForm.classList.remove("hidden");
+      if (forgotHeadingEl) forgotHeadingEl.textContent = "Enter reset code";
+      if (forgotDescriptionEl) {
+        forgotDescriptionEl.textContent = `We sent a 6-digit reset code to ${email}.`;
+      }
+      clearOtpInputs();
+      startResendCountdown(60);
+      if (otpBoxes.length > 0) otpBoxes[0].focus();
+      showAuthSuccess("Reset code sent! Check your email.");
+    } catch (error) {
+      console.error("Cognito ForgotPassword error:", error);
+      showAuthAlert(error.message || "Could not send reset code. Please check your email and try again.");
+    } finally {
+      if (forgotSendBtn) {
+        forgotSendBtn.disabled = false;
+        forgotSendBtn.textContent = "Send reset code";
+      }
+    }
+  });
+}
+
+if (forgotResetForm) {
+  forgotResetForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearAuthAlert();
+
+    const code = getOtpCode();
+    const newPassword = newPasswordInput ? newPasswordInput.value : "";
+
+    if (code.length !== 6) {
+      triggerOtpShake();
+      showAuthAlert("Please enter the complete 6-digit reset code.");
+      return;
+    }
+
+    if (!newPassword) {
+      showAuthAlert("Please enter a new password.");
+      return;
+    }
+
+    if (forgotResetBtn) {
+      forgotResetBtn.disabled = true;
+      forgotResetBtn.textContent = "Resetting...";
+    }
+
+    try {
+      await cognitoIdpRequest("ConfirmForgotPassword", {
+        ClientId: COGNITO_CONFIG.clientId,
+        Username: pendingConfirmEmail,
+        ConfirmationCode: code,
+        Password: newPassword
+      });
+
+      stopResendCountdown();
+      showAuthSuccess("Password reset successfully! Redirecting to login...");
+      setTimeout(() => {
+        redirectToLogin();
+      }, 1200);
+    } catch (error) {
+      console.error("Cognito ConfirmForgotPassword error:", error);
+      triggerOtpShake();
+      showAuthAlert(error.message || "Could not reset password. Please check your code and password.");
+    } finally {
+      if (forgotResetBtn) {
+        forgotResetBtn.disabled = false;
+        forgotResetBtn.textContent = "Reset password";
+      }
+    }
+  });
 }
 
 /**
@@ -845,7 +1033,7 @@ if (logoutBtn) {
   await handleAuthCallback();
   const session = getActiveSession();
 
-  if (isLoginPage()) {
+  if (isLoginPage() || isForgotPasswordPage()) {
     if (session) {
       redirectToDashboard();
       return;
